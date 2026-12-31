@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Modal } from "react-bootstrap";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
+import { FaChevronDown, FaCompressAlt, FaEraser, FaSlidersH } from "react-icons/fa";
 
 import Loader from "./Sub_component/Loader";
 import PipelineEmptyState from "./Sub_component/PipelineEmptyState";
@@ -12,7 +13,7 @@ const server = new Server();
 const OPERATION_GROUPS = [
   {
     title: "Clean Missing & Duplicates",
-    icon: "🧹",
+    icon: <FaEraser />,
     ops: [
       { id: "fillna_mean", label: "Fill Nulls (Mean / Mode)" },
       { id: "fillna_median", label: "Fill Nulls (Median / Mode)" },
@@ -23,7 +24,7 @@ const OPERATION_GROUPS = [
   },
   {
     title: "Encode & Scale",
-    icon: "⚙",
+    icon: <FaSlidersH />,
     ops: [
       { id: "labelencode", label: "Label Encode" },
       { id: "onehotencode", label: "One-Hot Encode" },
@@ -33,7 +34,7 @@ const OPERATION_GROUPS = [
   },
   {
     title: "Convert & Reduce",
-    icon: "↕",
+    icon: <FaCompressAlt />,
     ops: [
       { id: "to_numeric", label: "Convert to Numeric" },
       { id: "to_string", label: "Convert to String" },
@@ -221,7 +222,9 @@ function Preprocess({ onStatusChange, connectionStatus }) {
                       >
                         <span className="accordion-icon">{group.icon}</span>
                         <span className="accordion-title">{group.title}</span>
-                        <span className="accordion-arrow">⌄</span>
+                        <span className="accordion-arrow">
+                          <FaChevronDown />
+                        </span>
                       </button>
 
                       <div className={`modern-accordion-content ${isOpen ? "show" : ""}`}>
@@ -238,7 +241,10 @@ function Preprocess({ onStatusChange, connectionStatus }) {
                                 checked={selectedOp === op.id}
                                 onChange={() => setSelectedOp(op.id)}
                               />
-                              <span>{op.label}</span>
+                              <span className="operation-label">{op.label}</span>
+                              {selectedOp === op.id && (
+                                <span className="operation-check">✓</span>
+                              )}
                             </label>
                           ))}
                         </div>

@@ -4,6 +4,8 @@ import { BarChart } from "@mui/x-charts/BarChart";
 import { LineChart } from "@mui/x-charts/LineChart";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faOsi } from "@fortawesome/free-brands-svg-icons";
 
 import Loader from "./Sub_component/Loader";
 import PipelineEmptyState from "./Sub_component/PipelineEmptyState";
@@ -316,10 +318,12 @@ function Train({ onStatusChange, connectionStatus }) {
       </div>
 
       {/* Right Panel: Metrics & Visualizations */}
-      <div className="studio-card p-3 d-flex flex-column">
+      <div className="studio-card p-3 training-results-panel d-flex flex-column">
         {!metrics ? (
-          <div className="d-flex flex-column align-items-center justify-content-center flex-grow-1 text-center py-5">
-            <div className="fs-1 mb-2">🤖</div>
+          <div className="training-results-empty d-flex flex-column align-items-center justify-content-center flex-grow-1 text-center py-5">
+            <div className="training-osi-icon">
+              <FontAwesomeIcon icon={faOsi} />
+            </div>
             <h5 className="fw-bold">Ready to Train</h5>
             <p className="text-muted mb-3" style={{ maxWidth: 420 }}>
               Target: <strong>{target}</strong> · Features: <strong>{Math.max(0, columns.length - 1)}</strong> · Algorithm:{" "}
