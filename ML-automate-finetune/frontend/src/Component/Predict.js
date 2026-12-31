@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 
 import Loader from "./Sub_component/Loader";
 import PipelineEmptyState from "./Sub_component/PipelineEmptyState";
+import DownloadIcon from "./Sub_component/DownloadIcon";
 import Server from "./Server/Server";
 
 const server = new Server();
@@ -196,7 +197,8 @@ function Predict({ connectionStatus }) {
           </div>
         </div>
 
-        <Button variant="outline-success" className="w-100 mt-3" onClick={handleDownloadModel}>
+        <Button variant="outline-success" className="w-100 mt-3 d-inline-flex align-items-center justify-content-center gap-2" onClick={handleDownloadModel}>
+          <DownloadIcon />
           Download Active .pkl Model
         </Button>
       </div>
@@ -310,7 +312,8 @@ function Predict({ connectionStatus }) {
                   {isBatchRunning ? "Predicting..." : "Upload CSV"}
                 </Button>
                 {batchResult && (
-                  <Button variant="success" size="sm" onClick={handleDownloadBatchCsv}>
+                  <Button variant="success" size="sm" onClick={handleDownloadBatchCsv} className="d-inline-flex align-items-center gap-2">
+                    <DownloadIcon />
                     Download predictions.csv
                   </Button>
                 )}

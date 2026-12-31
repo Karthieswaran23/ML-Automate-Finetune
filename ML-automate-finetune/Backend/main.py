@@ -145,7 +145,12 @@ def fetch_column():
 @app.post("/model_build")
 def model_build(request: ModelTrainRequest):
     return pipeline.model_build(
-        request.problem, request.algorithem, request.splitvalue, request.target
+        request.problem,
+        request.algorithem,
+        request.splitvalue,
+        request.target,
+        request.item_column,
+        request.user_column,
     )
 
 

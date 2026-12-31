@@ -132,13 +132,15 @@ export default class Server {
     return await client.get("/fetch_column");
   }
 
-  async model_build(problem, algorithem, splitValue, target) {
+  async model_build(problem, algorithem, splitValue, target, itemColumn = null, userColumn = null) {
     try {
       return await client.post("/model_build", {
         problem,
         algorithem,
         splitvalue: splitValue,
         target,
+        item_column: itemColumn,
+        user_column: userColumn,
       });
     } catch (err) {
       throw new Error(extractErrorMessage(err));

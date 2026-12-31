@@ -7,11 +7,13 @@ export default function useBackendConnection(checkInterval = 10000) {
   const [connectionStatus, setConnectionStatus] = useState("checking");
   const inFlightRef = useRef(false);
 
-  const checkConnection = useCallback(async () => {
+  const checkConnection = useCallback(async (showChecking = true) => {
     if (inFlightRef.current) return;
 
     inFlightRef.current = true;
-    setConnectionStatus("checking");
+    if (showChecking) {
+      setConnectionStatus("checking");
+    }
 
     try {
       const isOnline = await server.checkHealth();
@@ -23,8 +25,8 @@ export default function useBackendConnection(checkInterval = 10000) {
   }, []);
 
   useEffect(() => {
-    checkConnection();
-    const intervalId = window.setInterval(checkConnection, checkInterval);
+    checkConnection(false);
+    const intervalId = window.setInterval(() => checkConnection(false), checkInterval);
 
     return () => window.clearInterval(intervalId);
   }, [checkConnection, checkInterval]);

@@ -101,6 +101,39 @@ class TestMLPipelineEndToEnd(unittest.TestCase):
         pred = self.pipe.predict_single(defaults)
         self.assertIsInstance(pred["prediction"], float)
 
+    def test_popularity_recommendation_flow(self) -> None:
+        csv_content = (
+            "user_id,item_id,rating\n"
+            "1,A,5\n"
+            "2,A,4\n"
+            "3,A,5\n"
+            "1,B,3\n"
+            "2,B,4\n"
+            "3,C,5\n"
+            "4,C,4\n"
+        ).encode("utf-8")
+
+        upload = self.pipe.load_csv_bytes(csv_content, "ratings.csv")
+        self.assertEqual(upload["status"], 1)
+
+        result = self.pipe.model_build(
+            "Recommendation",
+            "popularity",
+            80,
+            "rating",
+            "item_id",
+            "user_id",
+        )
+        self.assertEqual(result["status"], "positive")
+        self.assertIn("top_items", result)
+        self.assertGreater(len(result["top_items"]), 0)
+        self.assertIn("interaction_matrix", result)
+        self.assertGreater(len(result["interaction_matrix"]["users"]), 0)
+
+        prediction = self.pipe.predict_single({"item_id": "A", "user_id": 99})
+        self.assertIn("prediction", prediction)
+        self.assertGreaterEqual(prediction["prediction"], 4.0)
+
     def test_fastapi_endpoint_handlers(self) -> None:
         main.pipeline.reset_all()
         self.assertTrue(main.test())

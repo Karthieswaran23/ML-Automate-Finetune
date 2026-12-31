@@ -12,6 +12,7 @@ const server = new Server();
 const OPERATION_GROUPS = [
   {
     title: "Clean Missing & Duplicates",
+    icon: "🧹",
     ops: [
       { id: "fillna_mean", label: "Fill Nulls (Mean / Mode)" },
       { id: "fillna_median", label: "Fill Nulls (Median / Mode)" },
@@ -22,6 +23,7 @@ const OPERATION_GROUPS = [
   },
   {
     title: "Encode & Scale",
+    icon: "⚙",
     ops: [
       { id: "labelencode", label: "Label Encode" },
       { id: "onehotencode", label: "One-Hot Encode" },
@@ -31,6 +33,7 @@ const OPERATION_GROUPS = [
   },
   {
     title: "Convert & Reduce",
+    icon: "↕",
     ops: [
       { id: "to_numeric", label: "Convert to Numeric" },
       { id: "to_string", label: "Convert to String" },
@@ -54,6 +57,7 @@ function Preprocess({ onStatusChange, connectionStatus }) {
   const [selectedCols, setSelectedCols] = useState({});
   const [selectedOp, setSelectedOp] = useState("fillna_mean");
   const [inspectCol, setInspectCol] = useState(null);
+  const [openGroup, setOpenGroup] = useState(0);
 
   const refreshAll = useCallback(async () => {
     setIsLoading(true);
@@ -96,6 +100,10 @@ function Preprocess({ onStatusChange, connectionStatus }) {
 
   const toggleCol = (col) => {
     setSelectedCols((prev) => ({ ...prev, [col]: !prev[col] }));
+  };
+
+  const toggleGroup = (index) => {
+    setOpenGroup((current) => (current === index ? null : index));
   };
 
   const selectColumnsByFilter = (list) => {
@@ -171,9 +179,9 @@ function Preprocess({ onStatusChange, connectionStatus }) {
   const activeCount = Object.values(selectedCols).filter(Boolean).length;
 
   return (
-    <div className="workspace-grid">
+    <div className="workspace-grid preprocess-workspace">
       {/* Left Sidebar: Operations & History */}
-      <div className="studio-card p-3 d-flex flex-column justify-content-between">
+      <div className="studio-card preprocess-sidebar p-3 d-flex flex-column justify-content-between">
         <div>
           <h5 className="fw-bold mb-1">3. Preprocess Data</h5>
           <div className="mb-3">
@@ -195,31 +203,50 @@ function Preprocess({ onStatusChange, connectionStatus }) {
 
           <form onSubmit={handleExecute}>
             <div className="slim-scroll" style={{ maxHeight: "42vh", overflowY: "auto" }}>
-              {OPERATION_GROUPS.map((group) => (
-                <div key={group.title} className="mb-3">
-                  <div className="fw-semibold small text-uppercase text-muted mb-1" style={{ fontSize: "0.72rem" }}>
-                    {group.title}
-                  </div>
-                  {group.ops.map((op) => (
-                    <label
-                      key={op.id}
-                      className={`d-flex align-items-center gap-2 p-2 rounded mb-1 border small ${
-                        selectedOp === op.id ? "border-primary bg-primary-subtle fw-semibold" : "bg-light"
-                      }`}
-                      style={{ cursor: "pointer" }}
+              <div className="preprocess-dropdown-list">
+                {OPERATION_GROUPS.map((group, index) => {
+                  const isOpen = openGroup === index;
+                  const selectedInGroup = group.ops.some((op) => selectedOp === op.id);
+
+                  return (
+                    <div
+                      key={group.title}
+                      className={`modern-accordion ${isOpen ? "accordion-open" : ""}`}
                     >
-                      <input
-                        type="radio"
-                        name="preprocess_op"
-                        value={op.id}
-                        checked={selectedOp === op.id}
-                        onChange={(e) => setSelectedOp(e.target.value)}
-                      />
-                      <span>{op.label}</span>
-                    </label>
-                  ))}
+                      <button
+                        type="button"
+                        className={`modern-accordion-header ${selectedInGroup ? "has-selection" : ""}`}
+                        onClick={() => toggleGroup(index)}
+                        aria-expanded={isOpen}
+                      >
+                        <span className="accordion-icon">{group.icon}</span>
+                        <span className="accordion-title">{group.title}</span>
+                        <span className="accordion-arrow">⌄</span>
+                      </button>
+
+                      <div className={`modern-accordion-content ${isOpen ? "show" : ""}`}>
+                        <div className="accordion-inner">
+                          {group.ops.map((op) => (
+                            <label
+                              key={op.id}
+                              className={`modern-operation ${selectedOp === op.id ? "operation-active" : ""}`}
+                            >
+                              <input
+                                type="radio"
+                                name="preprocess_op"
+                                value={op.id}
+                                checked={selectedOp === op.id}
+                                onChange={() => setSelectedOp(op.id)}
+                              />
+                              <span>{op.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
                 </div>
-              ))}
             </div>
 
             <div className="d-grid gap-2 mt-2">
@@ -252,8 +279,8 @@ function Preprocess({ onStatusChange, connectionStatus }) {
       </div>
 
       {/* Right Panel: Interactive Table with Column Selection */}
-      <div className="studio-card p-3 d-flex flex-column">
-        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div className="studio-card preprocess-table-card p-3 d-flex flex-column">
+        <div className="column-selector d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
           <div>
             <h5 className="fw-bold mb-0">Feature Table &amp; Column Selector</h5>
             <small className="text-muted">
@@ -284,7 +311,7 @@ function Preprocess({ onStatusChange, connectionStatus }) {
           </div>
         </div>
 
-        <div className="table-scroll slim-scroll flex-grow-1">
+        <div className="table-scroll preprocess-feature-table slim-scroll flex-grow-1">
           <table className="table table-sm table-bordered table-hover mb-0 align-middle">
             <thead>
               <tr>

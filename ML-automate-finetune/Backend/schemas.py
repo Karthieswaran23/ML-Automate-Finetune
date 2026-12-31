@@ -12,6 +12,8 @@ class ModelTrainRequest(BaseModel):
     algorithem: str
     splitvalue: Union[str, int, float] = 80
     target: str
+    item_column: Optional[str] = None
+    user_column: Optional[str] = None
 
 
 class SelectModelRequest(BaseModel):

@@ -76,6 +76,83 @@ def _df_to_records(df: Optional[pd.DataFrame], limit: Optional[int] = None) -> L
     return [{str(k): _to_native(v) for k, v in row.items()} for row in records]
 
 
+class PopularityRecommender:
+    """Ranks items using mean rating and rating count."""
+
+    def __init__(self, item_column: str, min_ratings: int = 1) -> None:
+        self.item_column = item_column
+        self.min_ratings = min_ratings
+        self.ranking_: Dict[Any, Dict[str, float]] = {}
+        self.global_mean_: float = 0.0
+
+    def fit(self, X: pd.DataFrame, y: pd.Series) -> "PopularityRecommender":
+        if self.item_column not in X.columns:
+            raise ValueError(f"Item column '{self.item_column}' not found.")
+
+        ratings = pd.DataFrame(
+            {
+                self.item_column: X[self.item_column],
+                "_rating": y,
+            }
+        ).dropna()
+        ratings["_rating"] = pd.to_numeric(ratings["_rating"], errors="coerce")
+        ratings = ratings.dropna(subset=["_rating"])
+        if ratings.empty:
+            raise ValueError("Recommendation requires at least one valid rating.")
+
+        grouped = ratings.groupby(self.item_column, dropna=False)["_rating"].agg(["mean", "count"])
+        eligible = grouped[grouped["count"] >= self.min_ratings]
+        if eligible.empty:
+            eligible = grouped
+
+        self.global_mean_ = float(ratings["_rating"].mean())
+        self.ranking_ = {
+            item: {
+                "mean_rating": float(row["mean"]),
+                "rating_count": float(row["count"]),
+            }
+            for item, row in eligible.iterrows()
+        }
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        if self.item_column not in X.columns:
+            raise ValueError(f"Item column '{self.item_column}' not found.")
+
+        predictions = []
+        for item in X[self.item_column]:
+            match = self.ranking_.get(item)
+            if match is not None:
+                predictions.append(match["mean_rating"])
+            else:
+                predictions.append(self.global_mean_)
+        return np.asarray(predictions, dtype=float)
+
+    def get_params(self, deep: bool = True) -> Dict[str, Any]:
+        return {
+            "item_column": self.item_column,
+            "min_ratings": self.min_ratings,
+        }
+
+    def recommend(self, limit: int = 10) -> List[Dict[str, Any]]:
+        ranked = sorted(
+            self.ranking_.items(),
+            key=lambda entry: (
+                entry[1]["mean_rating"],
+                entry[1]["rating_count"],
+            ),
+            reverse=True,
+        )
+        return [
+            {
+                "item": _to_native(item),
+                "mean_rating": round(float(values["mean_rating"]), 4),
+                "rating_count": int(values["rating_count"]),
+            }
+            for item, values in ranked[:limit]
+        ]
+
+
 class MLPipeline:
     """Stateful end-to-end AutoML pipeline: Upload -> EDA -> Preprocess -> Train -> Finetune -> Predict."""
 
@@ -92,6 +169,8 @@ class MLPipeline:
         self.problem: Optional[str] = None
         self.algorithm: Optional[str] = None
         self.target_column: Optional[str] = None
+        self.item_column: Optional[str] = None
+        self.user_column: Optional[str] = None
         self.split_value: float = 80.0
         self.feature_columns: List[str] = []
 
@@ -122,6 +201,8 @@ class MLPipeline:
         self.problem = None
         self.algorithm = None
         self.target_column = None
+        self.item_column = None
+        self.user_column = None
         self.feature_columns = []
         self.X_train = None
         self.X_test = None
@@ -165,6 +246,8 @@ class MLPipeline:
             "problem": self.problem,
             "algorithm": self.algorithm,
             "target_column": self.target_column,
+            "item_column": self.item_column,
+            "user_column": self.user_column,
         }
 
     # ------------------------------------------------------------------
@@ -529,7 +612,14 @@ class MLPipeline:
         prob = problem.strip()
         algo = algorithm.strip().lower()
 
-        if prob == "Regression":
+        if prob == "Recommendation":
+            mapping = {
+                "popularity": lambda: PopularityRecommender(
+                    item_column=self.item_column or "",
+                    min_ratings=1,
+                ),
+            }
+        elif prob == "Regression":
             mapping = {
                 "linear": lambda: LinearRegression(),
                 "polynomial": lambda: Pipeline(
@@ -557,7 +647,9 @@ class MLPipeline:
                 "naivebayes": lambda: GaussianNB(),
             }
         else:
-            raise ValueError(f"Unsupported problem type '{problem}'. Choose Regression or Classification.")
+            raise ValueError(
+                f"Unsupported problem type '{problem}'. Choose Regression, Classification, or Recommendation."
+            )
 
         if algo not in mapping:
             raise ValueError(f"Unsupported algorithm '{algorithm}' for {problem}.")
@@ -588,6 +680,29 @@ class MLPipeline:
     def _compute_metrics(self, problem: str, model: Any, X_test: pd.DataFrame, y_test: pd.Series) -> Tuple[Dict[str, Any], float]:
         y_pred = model.predict(X_test)
         feature_imp = self._extract_feature_importance(model, list(X_test.columns))
+
+        if problem == "Recommendation":
+            mse = float(mean_squared_error(y_test, y_pred))
+            rmse = float(np.sqrt(mse))
+            mae = float(mean_absolute_error(y_test, y_pred))
+            coverage = 0.0
+            if isinstance(model, PopularityRecommender):
+                coverage = round(
+                    100.0 * len([item for item in X_test[self.item_column] if item in model.ranking_])
+                    / max(1, len(X_test)),
+                    2,
+                )
+            metrics = {
+                "MSE": round(mse, 4),
+                "RMSE": round(rmse, 4),
+                "MAE": round(mae, 4),
+                "coverage": coverage,
+                "top_items": model.recommend(10) if isinstance(model, PopularityRecommender) else [],
+                "interaction_matrix": {"users": [], "items": [], "values": []},
+                "feature_importance": [],
+                "primary_score": coverage,
+            }
+            return metrics, coverage
 
         if problem == "Regression":
             r2 = float(r2_score(y_test, y_pred))
@@ -635,7 +750,15 @@ class MLPipeline:
         }
         return metrics, acc
 
-    def model_build(self, problem: str, algorithm: str, splitvalue: Any, target: str) -> Dict[str, Any]:
+    def model_build(
+        self,
+        problem: str,
+        algorithm: str,
+        splitvalue: Any,
+        target: str,
+        item_column: Optional[str] = None,
+        user_column: Optional[str] = None,
+    ) -> Dict[str, Any]:
         if self.df is None or self.df.empty:
             return {"status": "negative", "metrics": None, "error": "No dataset loaded."}
 
@@ -650,14 +773,42 @@ class MLPipeline:
                 "error": "Dataset still contains missing values. Please clean them in Preprocess first.",
             }
 
+        recommendation_source = copy.deepcopy(df)
         y = df.pop(target)
         X = df
 
         if X.shape[1] == 0:
             return {"status": "negative", "metrics": None, "error": "At least one feature column is required."}
 
+        if problem == "Recommendation":
+            if not item_column:
+                return {
+                    "status": "negative",
+                    "metrics": None,
+                    "error": "Select an Item ID column for Recommendation.",
+                }
+            if item_column not in df.columns:
+                return {
+                    "status": "negative",
+                    "metrics": None,
+                    "error": f"Item column '{item_column}' not found.",
+                }
+            if not is_numeric_dtype(y):
+                return {
+                    "status": "negative",
+                    "metrics": None,
+                    "error": f"Rating column '{target}' must be numeric.",
+                }
+            if user_column and user_column not in df.columns:
+                return {
+                    "status": "negative",
+                    "metrics": None,
+                    "error": f"User column '{user_column}' not found.",
+                }
+            X = df[[item_column]].copy()
+
         non_numeric_features = [str(c) for c in X.columns if not is_numeric_dtype(X[c])]
-        if non_numeric_features:
+        if problem != "Recommendation" and non_numeric_features:
             return {
                 "status": "negative",
                 "metrics": None,
@@ -682,6 +833,10 @@ class MLPipeline:
         test_size = round(1.0 - (train_pct / 100.0), 4)
 
         try:
+            if problem == "Recommendation":
+                self.item_column = item_column
+                self.user_column = user_column
+
             stratify_arg = None
             if problem == "Classification":
                 counts = y.value_counts()
@@ -696,10 +851,44 @@ class MLPipeline:
             model.fit(X_train, y_train)
             metrics, score = self._compute_metrics(problem, model, X_test, y_test)
 
+            if problem == "Recommendation" and user_column:
+                interaction = recommendation_source[[user_column, item_column, target]].dropna()
+                top_items = (
+                    interaction[item_column]
+                    .value_counts()
+                    .head(12)
+                    .index.tolist()
+                )
+                top_users = (
+                    interaction[user_column]
+                    .value_counts()
+                    .head(12)
+                    .index.tolist()
+                )
+                pivot = interaction[
+                    interaction[item_column].isin(top_items)
+                    & interaction[user_column].isin(top_users)
+                ].pivot_table(
+                    index=user_column,
+                    columns=item_column,
+                    values=target,
+                    aggfunc="mean",
+                )
+                metrics["interaction_matrix"] = {
+                    "users": [str(user) for user in pivot.index.tolist()],
+                    "items": [str(item) for item in pivot.columns.tolist()],
+                    "values": [
+                        [None if pd.isna(value) else round(float(value), 2) for value in row]
+                        for row in pivot.to_numpy().tolist()
+                    ],
+                }
+
             self._clear_training_state()
             self.problem = problem
             self.algorithm = algorithm.strip().lower()
             self.target_column = target
+            self.item_column = item_column if problem == "Recommendation" else None
+            self.user_column = user_column if problem == "Recommendation" else None
             self.split_value = train_pct
             self.feature_columns = [str(c) for c in X.columns]
 
@@ -720,6 +909,8 @@ class MLPipeline:
             response["problem"] = problem
             response["algorithm"] = self.algorithm
             response["target"] = target
+            response["item_column"] = item_column if problem == "Recommendation" else None
+            response["user_column"] = user_column if problem == "Recommendation" else None
             response["train_rows"] = int(len(X_train))
             response["test_rows"] = int(len(X_test))
             return response
@@ -747,6 +938,8 @@ class MLPipeline:
     # ------------------------------------------------------------------
     def _param_grid_for(self, problem: str, algorithm: str) -> Dict[str, List[Any]]:
         algo = algorithm.lower()
+        if problem == "Recommendation":
+            return {"min_ratings": [1, 2, 5, 10]} if algo == "popularity" else {}
         if problem == "Regression":
             grids = {
                 "linear": {"fit_intercept": [True, False], "positive": [False, True]},
@@ -824,6 +1017,8 @@ class MLPipeline:
             "algorithem": self.algorithm,
             "problem": self.problem,
             "target": self.target_column,
+            "item_column": self.item_column,
+            "user_column": self.user_column,
             "param": clean_params,
             "search_space": {k: [_to_native(x) for x in vals] for k, vals in self._param_grid_for(self.problem, self.algorithm).items()},
             "result": self.baseline_score,
@@ -844,7 +1039,7 @@ class MLPipeline:
         if not param_grid:
             raise ValueError(f"No tuning grid configured for {self.algorithm}.")
 
-        scoring = "r2" if self.problem == "Regression" else "accuracy"
+        scoring = "r2" if self.problem == "Regression" else ("neg_mean_absolute_error" if self.problem == "Recommendation" else "accuracy")
 
         if self.problem == "Classification":
             min_class = int(pd.Series(self.y_train).value_counts().min())
@@ -1004,6 +1199,7 @@ class MLPipeline:
                 "algorithm": self.algorithm,
                 "variant": self.selected_variant,
                 "target": self.target_column,
+                "item_column": self.item_column,
                 "score": self.active_metrics.get("primary_score"),
                 "metrics": self.active_metrics,
             },
